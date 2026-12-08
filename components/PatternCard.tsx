@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { Trash2, Loader2, Eye, Copy, ExternalLink, Globe } from "lucide-react";
 import { toast } from "sonner";
+import { trackEvent } from "@/lib/analytics";
 import {
   Card,
   CardContent,
@@ -146,6 +147,7 @@ export function PatternCard({ pattern, onDelete }: PatternCardProps) {
   };
 
   const handleView = async () => {
+    trackEvent("saved_pattern_open");
     setIsLoading(true);
 
     try {

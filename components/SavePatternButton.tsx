@@ -15,6 +15,8 @@ interface SavePatternButtonProps {
   imagePreview?: string | null;
   className?: string;
   variant?: "default" | "outline" | "ghost";
+  /** Id de la ligne créée par la sauvegarde automatique (useAutoSavePattern) */
+  autoSavedId?: string | null;
 }
 
 export function SavePatternButton({
@@ -22,6 +24,7 @@ export function SavePatternButton({
   imagePreview,
   className,
   variant = "outline",
+  autoSavedId = null,
 }: SavePatternButtonProps) {
   const { t } = useTranslation();
   const { user, openAuthModal } = useAuthStore();
@@ -111,7 +114,7 @@ export function SavePatternButton({
     }
   };
 
-  if (isSaved) {
+  if (isSaved || autoSavedId) {
     const showNudge = savedId && nudgeState !== "dismissed" && nudgeState !== "done";
     return (
       <div className={className}>
@@ -148,6 +151,13 @@ export function SavePatternButton({
               </Button>
             </div>
           </div>
+        )}
+        {autoSavedId && !isSaved && (
+          <p className="mt-2 text-xs text-muted-foreground">
+            <Link href="/mes-patrons" className="text-primary hover:underline">
+              {t("savedPatterns.autoSavedHint")}
+            </Link>
+          </p>
         )}
         {nudgeState === "done" && (
           <p className="mt-2 text-xs text-muted-foreground">

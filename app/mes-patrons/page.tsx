@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { PatternGrid } from "@/components/PatternGrid";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { useTranslation } from "@/lib/i18n";
+import { trackEvent } from "@/lib/analytics";
 import type { SavedPatternSummary } from "@/lib/types";
 
 function MesPtronsPageContent() {
@@ -34,6 +35,7 @@ function MesPtronsPageContent() {
         }
 
         setPatterns(data.patterns || []);
+        trackEvent("my_patterns_view", { count: (data.patterns || []).length });
       } catch (err) {
         if (cancelled) return;
         console.error("Error fetching patterns:", err);

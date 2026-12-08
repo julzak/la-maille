@@ -41,7 +41,7 @@ export async function POST(request: NextRequest) {
 
     if (existing) {
       return NextResponse.json(
-        { error: "Ce patron est deja sauvegarde", code: "ALREADY_EXISTS" },
+        { error: "Ce patron est deja sauvegarde", code: "ALREADY_EXISTS", id: existing.id },
         { status: 409 }
       );
     }
