@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -20,6 +20,13 @@ import {
   type ParsedInstruction,
   type KnittingProgress,
 } from "@/hooks/usePatternParsing";
+import { useAuthStore } from "@/lib/auth-store";
+import { trackEvent } from "@/lib/analytics";
+import {
+  fetchServerProgress,
+  pushServerProgress,
+  mostRecent,
+} from "@/lib/knitting-progress-sync";
 
 interface KnitModeProps {
   pattern: GeneratedPattern;
@@ -41,35 +48,85 @@ export function KnitMode({ pattern, onExit }: KnitModeProps) {
 
   const currentPiece = pieces[currentPieceIndex];
   const patternId = pattern.id;
+  const userId = useAuthStore((state) => state.user?.id ?? null);
+
+  // Sync compte : écriture serveur regroupée (un upsert par pause de 1,5 s)
+  const pushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingPush = useRef<KnittingProgress | null>(null);
+  const flushPush = useCallback(() => {
+    if (pushTimer.current) clearTimeout(pushTimer.current);
+    pushTimer.current = null;
+    if (userId && pendingPush.current) {
+      void pushServerProgress(userId, pendingPush.current);
+    }
+    pendingPush.current = null;
+  }, [userId]);
+  useEffect(() => flushPush, [flushPush]);
+
+  const persist = useCallback(
+    (p: KnittingProgress) => {
+      saveProgress(p);
+      if (!userId) return;
+      pendingPush.current = { ...p, pieces: { ...p.pieces } };
+      if (pushTimer.current) clearTimeout(pushTimer.current);
+      pushTimer.current = setTimeout(flushPush, 1500);
+    },
+    [userId, flushPush]
+  );
+
+  // Mesure (GA4 n'a pas de dimension personnalisée : un nom d'event par signal)
+  const openTracked = useRef(false);
+  const firstRowTracked = useRef(false);
 
   // Initialize fresh progress
   const initProgress = useCallback(() => {
     const newProgress = initializeProgress(patternId, pieces);
     setProgress(newProgress);
-    saveProgress(newProgress);
-  }, [patternId, pieces]);
+    persist(newProgress);
+  }, [patternId, pieces, persist]);
 
-  // Load saved progress on mount
+  // Load saved progress on mount (localStorage + compte, la plus récente gagne)
   useEffect(() => {
-    const saved = loadProgress(patternId);
-    if (saved) {
-      // Check if there's meaningful progress (not all at row 1)
-      const hasProgress = Object.values(saved.pieces).some(
-        (p) => p.currentRow > 1 || p.completed
-      );
-      if (hasProgress) {
-        setSavedProgress(saved);
-        setShowResumeDialog(true);
-      } else {
-        setProgress(saved);
+    let cancelled = false;
+    async function load() {
+      const local = loadProgress(patternId);
+      const server = userId ? await fetchServerProgress(userId, patternId) : null;
+      if (cancelled) return;
+      const { progress: saved, from } = mostRecent(local, server);
+      if (saved && from === "server") saveProgress(saved);
+      // Progression existante seulement en local : on la remonte au compte
+      if (saved && from === "local" && userId && !server) {
+        void pushServerProgress(userId, saved);
       }
-    } else {
-      initProgress();
+      if (!openTracked.current) {
+        openTracked.current = true;
+        trackEvent("knit_mode_open", { has_progress: !!saved, logged_in: !!userId });
+      }
+      if (saved) {
+        // Check if there's meaningful progress (not all at row 1)
+        const hasProgress = Object.values(saved.pieces).some(
+          (p) => p.currentRow > 1 || p.completed
+        );
+        if (hasProgress) {
+          setSavedProgress(saved);
+          setShowResumeDialog(true);
+          if (from === "server") trackEvent("knit_progress_from_account");
+        } else {
+          setProgress(saved);
+        }
+      } else {
+        initProgress();
+      }
     }
-  }, [patternId, initProgress]);
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [patternId, userId, initProgress]);
 
   // Resume from saved progress
   const handleResume = () => {
+    trackEvent("knit_resume");
     if (savedProgress) {
       setProgress(savedProgress);
       // Find the piece they were working on
@@ -101,6 +158,7 @@ export function KnitMode({ pattern, onExit }: KnitModeProps) {
     if (!progress || !currentPiece) return;
 
     const clampedRow = Math.max(1, Math.min(newRow, currentPiece.totalRows));
+    const previous = progress.pieces[currentPiece.id];
     const newProgress = { ...progress };
     newProgress.pieces[currentPiece.id] = {
       ...newProgress.pieces[currentPiece.id],
@@ -108,9 +166,17 @@ export function KnitMode({ pattern, onExit }: KnitModeProps) {
       completed: clampedRow >= currentPiece.totalRows,
     };
 
+    if (!firstRowTracked.current && clampedRow > (previous?.currentRow || 1)) {
+      firstRowTracked.current = true;
+      trackEvent("knit_row_advance");
+    }
+    if (!previous?.completed && clampedRow >= currentPiece.totalRows) {
+      trackEvent("knit_piece_complete");
+    }
+
     setProgress(newProgress);
-    saveProgress(newProgress);
-  }, [progress, currentPiece]);
+    persist(newProgress);
+  }, [progress, currentPiece, persist]);
 
   const nextRow = useCallback(() => {
     if (!progress || !currentPiece) return;
@@ -185,7 +251,8 @@ export function KnitMode({ pattern, onExit }: KnitModeProps) {
     <>
       {/* Resume dialog - shown when there's saved progress */}
       <Dialog open={showResumeDialog} onOpenChange={setShowResumeDialog}>
-        <DialogContent>
+        {/* z-[110] : au-dessus du fond plein écran z-[100] ci-dessous, sinon écran vide */}
+        <DialogContent className="z-[110]">
           <DialogHeader>
             <DialogTitle>{t("knitModeWelcomeBack")}</DialogTitle>
             <DialogDescription>

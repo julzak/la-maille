@@ -40,6 +40,7 @@ import { BodyMeasurementsSection } from "@/components/measurements/BodyMeasureme
 import { YarnSection } from "@/components/measurements/YarnSection";
 import { SavePatternButton } from "@/components/SavePatternButton";
 import { useAutoSave } from "@/hooks/useAutoSave";
+import { useAutoSavePattern } from "@/hooks/useAutoSavePattern";
 import { trackEvent, getStoredUTMs } from "@/lib/analytics";
 import { PRESET_SESSION_KEY } from "@/lib/blog-presets";
 import type { StoredProject } from "@/lib/storage";
@@ -115,6 +116,9 @@ function PatronPageContent() {
       pattern: pattern,
     };
   }, [pattern, imagePreview]);
+
+  // Sauvegarde automatique dans le compte (utilisateur connecté)
+  const autoSavedId = useAutoSavePattern(pattern, imagePreview);
 
   // Auto-save project data
   const { status: saveStatus } = useAutoSave(
@@ -916,6 +920,7 @@ function PatronPageContent() {
               pattern={pattern}
               imagePreview={imagePreview}
               className="min-h-[44px] w-full sm:w-auto"
+              autoSavedId={autoSavedId}
             />
 
             {canShare ? (
